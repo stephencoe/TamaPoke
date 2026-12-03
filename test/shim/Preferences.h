@@ -43,3 +43,4 @@ private:
 // helpers de test: borra toda la "NVS" simulada
 void mockNvsReset();
 size_t mockNvsKeyCount(const char *ns);
+void mockNvsRemove(const char *key, const char *ns = "tamapoke");  // simula un guardado antiguo

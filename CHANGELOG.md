@@ -8,6 +8,19 @@ Updating from the [web installer](https://socquique.github.io/TamaPoke/web/)
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Keep form" carried over to the next Pokémon.** Declining an evolution (or
+  postponing the farewell) and then getting a new egg hid the next pet's
+  evolution button until it passed the old level. The new egg now starts clean,
+  and both choices are saved, so a reboot no longer re-offers them at once.
+- **Care mistakes wrapped back to 0 after 255** (about 10 days of neglect),
+  which removed the evolution delay. The count now stops at 255.
+- **The favourite berry changed on evolution.** It is now decided by the
+  evolution line's base form (Eevee for its three evolutions), so a discovered
+  favourite stays right. Saves from before this fix hide the favourite again
+  if the pet had already evolved (the medal is kept).
+
 ## [1.22] - 2026-11-23
 
 ### Changed

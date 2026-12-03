@@ -145,6 +145,39 @@ TEST(feed, baya_favorita_sube_mas_y_da_corazon) {
   CHECK(p.eating());
 }
 
+// la favorita es de la linea: no cambia al evolucionar
+TEST(feed, la_baya_favorita_no_cambia_al_evolucionar) {
+  Pet p;
+  makePet(p, 4);
+  CHECK(p.lovesBerry(1));
+  p.ageMinutes = 20 * 60;
+  p.evolve();
+  CHECK_EQ(p.speciesId, (int16_t)5);
+  CHECK_MSG(p.lovesBerry(1), "CHARMELEON comparte favorita con CHARMANDER");
+  CHECK_EQ(Pet::baseForm(6), (int16_t)4);
+  CHECK_EQ(Pet::baseForm(4), (int16_t)4);
+  for (int16_t d = 134; d <= 136; d++) CHECK_EQ(Pet::baseForm(d), (int16_t)DEX_EEVEE);
+}
+
+TEST(feed, guardado_antiguo_evolucionado_vuelve_a_ocultar_la_baya) {
+  Pet a;
+  makePet(a, 5);
+  a.berryKnown = true;
+  a.rename("X");
+  mockNvsRemove("bfv2");  // simula un guardado de antes del arreglo
+  Pet b;
+  b.begin();
+  CHECK(!b.berryKnown);
+  Pet c;
+  makePet(c, 4);  // forma base: su favorita no cambio, se conserva
+  c.berryKnown = true;
+  c.rename("X");
+  mockNvsRemove("bfv2");
+  Pet d;
+  d.begin();
+  CHECK(d.berryKnown);
+}
+
 TEST(feed, chuche_engorda) {
   Pet p;
   makePet(p, 4);
@@ -383,6 +416,62 @@ TEST(evolve, boton_de_evolucion_se_pospone_al_declinar) {
   CHECK_MSG(p.canEvolveNow(), "pero la evolucion sigue disponible");
   p.ageMinutes = 16 * 60;  // sube de nivel: se re-ofrece
   CHECK(p.wantEvolveButton());
+}
+
+// regresion: "mantener forma" de un bicho anterior se heredaba en el siguiente
+TEST(evolve, declinar_no_se_hereda_en_el_huevo_nuevo) {
+  Pet p;
+  makePet(p, 4);
+  p.ageMinutes = 40 * 60;     // nivel 41
+  p.declineEvolve();          // evoDeclinedLv = 41
+  p.ageMinutes = FAREWELL_AGE_MIN;
+  p.release();
+  mockAdvanceMillis(CEREMONY_MS + 1);
+  p.update(millis());
+  CHECK(p.isEgg());
+  p.chooseStarter(4);  // fija la especie del huevo (determinista)
+  p.eggTap(); p.eggTap(); p.eggTap();
+  CHECK_EQ(p.speciesId, (int16_t)4);
+  p.ageMinutes = 15 * 60;  // nivel 16, por debajo del 41 declinado antes
+  setStats(p, 80, 80, 80, 100);
+  CHECK_MSG(p.wantEvolveButton(), "el bicho nuevo ve el boton en su nivel");
+}
+
+TEST(evolve, declinar_sobrevive_a_un_reinicio) {
+  Pet a;
+  makePet(a, 4);
+  a.ageMinutes = 15 * 60;  // nivel 16
+  a.declineEvolve();
+  a.rename("X");           // persiste
+  Pet b;
+  b.begin();
+  CHECK_MSG(!b.wantEvolveButton(), "tras reiniciar sigue declinada");
+  b.ageMinutes = 16 * 60;
+  CHECK(b.wantEvolveButton());
+}
+
+TEST(ceremony, quedaros_juntos_sobrevive_a_un_reinicio) {
+  Pet a;
+  makePet(a, 6);
+  a.ageMinutes = FAREWELL_AGE_MIN;
+  a.declineFarewell();
+  a.rename("X");
+  Pet b;
+  b.begin();
+  CHECK(b.canFarewellNow());
+  CHECK(!b.wantFarewellButton());
+  b.ageMinutes = FAREWELL_AGE_MIN + 1440;
+  CHECK(b.wantFarewellButton());
+}
+
+// regresion: careMistakes era uint8_t sin tope y a 256 volvia a 0
+TEST(tick, los_descuidos_saturan_en_255) {
+  Pet p;
+  makePet(p, 4);
+  p.careMistakes = 255;
+  setStats(p, 5, 5, 5, 5);
+  advance(p, 61);  // pasa el enfriamiento: otro descuido
+  CHECK_EQ(p.careMistakes, (uint8_t)255);
 }
 
 // ---------------------------------------------------------------- stats

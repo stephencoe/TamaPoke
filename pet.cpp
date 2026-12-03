@@ -35,7 +35,28 @@ void Pet::newEgg() {
   careMistakes = 0;
   mistakeCooldown = 0;
   sleeping = false;
+  // estado del individuo anterior que no debe heredar el huevo nuevo: con
+  // evoDeclinedLv a 40 el siguiente bicho no veia el boton de evolucion hasta
+  // pasar del nivel 40
+  evoDeclinedLv = 0;
+  farDeclinedAge = 0;
+  goodTicks = 0;
   save();
+}
+
+// forma base de la linea evolutiva: sube por la cadena buscando quien evoluciona
+// a esta especie. Las ramas de Eevee (134-136) no estan en evolvesTo: van a mano.
+int16_t Pet::baseForm(int16_t dex) {
+  if (dex < 1 || dex > 151) return dex;
+  for (int guard = 0; guard < 6; guard++) {
+    if (dex >= 134 && dex <= 136) { dex = DEX_EEVEE; continue; }
+    int16_t prev = 0;
+    for (int16_t d = 1; d <= 151; d++)
+      if (DEX_TBL[d].evolvesTo == dex) { prev = d; break; }
+    if (!prev) break;
+    dex = prev;
+  }
+  return dex;
 }
 
 // progresion offline: el tiempo paso aunque estuviera apagado, pero con
@@ -166,7 +187,8 @@ void Pet::tick() {
   // cuidado (con enfriamiento para no contar el mismo descuido cada minuto)
   if (mistakeCooldown > 0) mistakeCooldown--;
   if (lowestStat() <= 10 && mistakeCooldown == 0) {
-    careMistakes++;
+    if (careMistakes < 255) careMistakes++;  // satura: a 256 volvia a 0 y la evolucion
+                                             // dejaba de ir retrasada
     mistakeCooldown = 60;
     if (bond > 1) bond--;  // el descuido enfria el vinculo, pero sin arrasarlo:
                            // a -3 cada 30 min se perdia mucho mas de lo que se
@@ -183,7 +205,7 @@ void Pet::tick() {
     neglectTicks = 0;  // un solo cuidado la salva
   }
 
-  // ciclo completo (forma final + 7 dias): la despedida NO salta sola; queda
+  // ciclo completo (forma final + 3 dias): la despedida NO salta sola; queda
   // lista (canFarewellNow) y la dispara el usuario con el boton, para que la vea
 
   // autoguardado periodico: NO escribir a flash aqui (corre dentro del loop,
@@ -342,7 +364,7 @@ uint16_t Pet::registeredCount() const {
   return n;
 }
 
-// forma final que ya cumplio su ciclo (7 dias): lista para despedirse. La
+// forma final que ya cumplio su ciclo (3 dias): lista para despedirse. La
 // despedida la dispara el usuario con el boton (no salta sola, para que la vea)
 bool Pet::canFarewellNow() const {
   return !isEgg() && !sleeping && ceremony == CER_NONE &&
@@ -597,6 +619,9 @@ void Pet::save() {
   prefs.putUShort("ghi", gameHi);
   prefs.putUShort("shi", strHi);
   prefs.putString("nick", nick);
+  prefs.putUShort("evodl", evoDeclinedLv);   // "mantener forma" sobrevive a un reinicio
+  prefs.putUInt("fardl", farDeclinedAge);    // "quedaros juntos" tambien
+  prefs.putBool("bfv2", true);               // baya favorita por forma base (ver load)
 }
 
 void Pet::load() {
@@ -649,6 +674,13 @@ void Pet::load() {
   gameHi = prefs.getUShort("ghi", 0);
   strHi = prefs.getUShort("shi", 0);
   prefs.getString("nick", nick, sizeof(nick));
+  evoDeclinedLv = prefs.getUShort("evodl", 0);
+  farDeclinedAge = prefs.getUInt("fardl", 0);
+  // guardados de antes de la baya por forma base: si el bicho ya habia
+  // evolucionado, la favorita "descubierta" era la de su especie actual y puede
+  // no ser la de ahora; se vuelve a ocultar (la medalla se conserva)
+  if (!prefs.getBool("bfv2", false) && speciesId >= 1 && baseForm(speciesId) != speciesId)
+    berryKnown = false;
   // siembra: la mascota actual cuenta como criada (guardados antiguos)
   if (speciesId >= 1) registerSpecies(speciesId);
 }

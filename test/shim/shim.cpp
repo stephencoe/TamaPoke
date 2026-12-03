@@ -71,6 +71,8 @@ size_t mockNvsKeyCount(const char *ns) {
   return it == gStore.end() ? 0 : it->second.size();
 }
 
+void mockNvsRemove(const char *key, const char *ns) { gStore[ns].erase(key); }
+
 bool Preferences::begin(const char *name, bool readOnly) {
   ns_ = name;
   ro_ = readOnly;
