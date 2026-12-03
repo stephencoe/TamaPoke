@@ -911,6 +911,25 @@ void handleSerial() {
                   trainingCapture.tracing() ? "ON" : "OFF", (unsigned long)trainingCapture.traceDropped());
     Serial.println("DONE");
 #endif
+  } else if (line == "GENTLE ON" || line == "GENTLE OFF") {  // modo amable (para peques)
+    pet.setGentle(line == "GENTLE ON");
+    Serial.printf("gentle=%d\n", pet.gentle);
+    Serial.println("DONE");
+  } else if (line.startsWith("NAP")) {
+    // NAP ON | NAP OFF | NAP 0815 1500 (horario de cole, hora local, lun-vie) | NAP
+    String arg = line.substring(3);
+    arg.trim();
+    if (arg == "ON" || arg == "OFF") {
+      pet.setNap(arg == "ON");
+    } else if (arg.length() > 0) {
+      int sp = arg.indexOf(' ');
+      int a1 = arg.substring(0, sp).toInt(), a2 = sp > 0 ? arg.substring(sp + 1).toInt() : -1;
+      if (sp > 0 && a1 % 100 < 60 && a2 % 100 < 60)
+        pet.setNapHours((a1 / 100) * 60 + a1 % 100, (a2 / 100) * 60 + a2 % 100);
+    }
+    Serial.printf("nap=%d %02u:%02u-%02u:%02u napping=%d\n", pet.napOn,
+                  pet.napStart / 60, pet.napStart % 60, pet.napEnd / 60, pet.napEnd % 60, pet.napping());
+    Serial.println("DONE");
   } else if (line == "HEALTH") {
     Serial.printf("up=%lus heap=%u min=%u sd=%d mon=%d\n",
                   (unsigned long)(millis() / 1000), ESP.getFreeHeap(),
@@ -928,6 +947,8 @@ void handleSerial() {
     Serial.printf("shiny=%d streak=%u/%u bond=%u medals=0x%X(%u) nick=%s\n",
                   pet.shiny, pet.streak, pet.bestStreak, pet.bond, pet.medals,
                   pet.totalMedals, pet.nick);
+    Serial.printf("gentle=%d nap=%d %02u:%02u-%02u:%02u napping=%d\n", pet.gentle, pet.napOn,
+                  pet.napStart / 60, pet.napStart % 60, pet.napEnd / 60, pet.napEnd % 60, pet.napping());
     Serial.println("DONE");
   }
 }
@@ -1587,6 +1608,8 @@ static uint32_t screenKey() {
     h = mixKey(h, audioVolume());
     h = mixKey(h, userDim);
     h = mixKey(h, gLang);
+    h = mixKey(h, pet.gentle);
+    h = mixKey(h, pet.napOn);
   } else if (cardOpen) {
     for (uint32_t v : { (uint32_t)pet.speciesId, (uint32_t)pet.shiny, (uint32_t)pet.ageMinutes, (uint32_t)pet.streak,
                         (uint32_t)pet.bestStreak, (uint32_t)pet.bond, (uint32_t)pet.medals, (uint32_t)pet.weight,
@@ -2184,6 +2207,14 @@ void drawClockBtn(int x, int y, const char *l) {
 #define SND_PILL_W 96
 #define BRI_PILL_X (183 + UI_DX)         // pildora de brillo, centrada (cicla los niveles al tocar)
 #define BRI_PILL_W 100
+// fila del OK: a su izquierda el modo amable (corazon), a su derecha la siesta de cole (luna)
+#define OK_BTN_X (163 + UI_DX)
+#define OK_BTN_W 140
+#define KID_BTN_Y 340
+#define KID_BTN_H 48
+#define KID_BTN_W 80
+#define GENTLE_BTN_X (75 + UI_DX)
+#define NAP_BTN_X (311 + UI_DX)
 static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT", "JA", "KO", "NL" };
 
 // tres barras crecientes (brillo, volumen); las `lit` primeras van rellenas
@@ -2193,6 +2224,46 @@ static void drawLevelBars(int x, int lit) {
     if (i < lit) gfx->fillRect(bx, by, 9, bh, UI_BAR_OK);
     gfx->drawRect(bx, by, 9, bh, UI_INK);
   }
+}
+
+// boton de ajuste para peques: encendido = blanco con borde verde; apagado = gris
+static uint16_t drawKidBtn(int x, bool on) {
+  uint16_t bg = on ? UI_WHITE : UI_TRACK;
+  gfx->fillRoundRect(x, KID_BTN_Y, KID_BTN_W, KID_BTN_H, 14, bg);
+  for (int i = 0; i < (on ? 3 : 1); i++)
+    gfx->drawRoundRect(x + i, KID_BTN_Y + i, KID_BTN_W - 2 * i, KID_BTN_H - 2 * i, 14 - i, on ? UI_BAR_OK : UI_INK);
+  return bg;
+}
+
+static void drawHeartIcon(int x, int y, uint16_t col) {
+  gfx->fillCircle(x - 6, y - 3, 7, col);
+  gfx->fillCircle(x + 6, y - 3, 7, col);
+  gfx->fillTriangle(x - 13, y, x + 13, y, x, y + 13, col);
+}
+
+static void drawKidButtons() {
+  int cy = KID_BTN_Y + KID_BTN_H / 2;
+  // modo amable: corazon rojo si esta encendido; silueta si no
+  uint16_t bg = drawKidBtn(GENTLE_BTN_X, pet.gentle);
+  int hx = GENTLE_BTN_X + KID_BTN_W / 2;
+  int hy = cy - 2;
+  drawHeartIcon(hx, hy, pet.gentle ? UI_BAR_BAD : UI_INK);
+  if (!pet.gentle) {  // vaciar el interior: queda el contorno
+    gfx->fillCircle(hx - 6, hy - 3, 4, bg);
+    gfx->fillCircle(hx + 6, hy - 3, 4, bg);
+    gfx->fillTriangle(hx - 9, hy, hx + 9, hy, hx, hy + 8, bg);
+  }
+  // siesta de cole: luna y zetas
+  bg = drawKidBtn(NAP_BTN_X, pet.napOn);
+  int mx = NAP_BTN_X + 30;
+  gfx->fillCircle(mx, cy, 12, UI_INK);
+  gfx->fillCircle(mx + 7, cy - 5, 11, bg);
+  gfx->setTextColor(pet.napOn ? UI_BAR_OK : UI_INK);
+  setSize(2);
+  setCur(NAP_BTN_X + 46, cy - 14);
+  printT("z");
+  setCur(NAP_BTN_X + 56, cy - 4);
+  printT("z");
 }
 
 void renderClock() {
@@ -2262,11 +2333,12 @@ void renderClock() {
   setCur(LANG_PILL_X + (LANG_PILL_W - textW(lp, 2)) / 2, LANG_PILL_Y + 8);
   printT(lp);
 
-  gfx->fillRoundRect(133 + UI_DX, 340, 200, 48, 14, UI_BAR_OK);
+  gfx->fillRoundRect(OK_BTN_X, KID_BTN_Y, OK_BTN_W, KID_BTN_H, 14, UI_BAR_OK);
   gfx->setTextColor(UI_BG_DAY);
   setSize(3);
   setCur(CX - 18, 352);
   printT("OK");
+  drawKidButtons();
 
   gfx->setTextColor(UI_TRACK);
   setSize(2);
@@ -2319,7 +2391,19 @@ void clockTap(int16_t x, int16_t y) {
       return;
     }
   }
-  if (y >= 340 && y <= 388 && x >= 133 + UI_DX && x <= 333 + UI_DX) { applyClock(); return; }
+  if (y >= KID_BTN_Y && y <= KID_BTN_Y + KID_BTN_H) {
+    if (x >= OK_BTN_X && x <= OK_BTN_X + OK_BTN_W) { applyClock(); return; }
+    if (x >= GENTLE_BTN_X && x < GENTLE_BTN_X + KID_BTN_W) {  // modo amable on/off
+      pet.setGentle(!pet.gentle);
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    if (x >= NAP_BTN_X && x < NAP_BTN_X + KID_BTN_W) {  // siesta de cole on/off
+      pet.setNap(!pet.napOn);
+      sfxPlay(SFX_TAP);
+      return;
+    }
+  }
 }
 
 // llama + numero de racha arriba a la izquierda

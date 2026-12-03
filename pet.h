@@ -14,6 +14,12 @@
 #define CEREMONY_MS 10000UL                // duracion de la despedida en pantalla
 #define FAREWELL_AGE_MIN (3UL * 24 * 60)   // se despide a los 3 dias de juego (en forma final)
 #define RUNAWAY_TICKS 60                   // se escapa tras 1 h con TODO a cero
+// modo amable (para peques): las necesidades bajan a la mitad de ritmo y nunca
+// por debajo de este suelo; sin descuidos ni escapadas
+#define GENTLE_FLOOR 20
+// siesta de cole por defecto (minutos del dia, hora local), de lunes a viernes
+#define NAP_START_DEFAULT (8 * 60 + 15)
+#define NAP_END_DEFAULT (15 * 60)
 
 // milisegundos que faltan hasta `deadline` (0 si ya paso, o si deadline==0:
 // "temporizador inactivo"). Todos los temporizadores del juego (dialogos,
@@ -78,6 +84,10 @@ public:
   uint16_t lastMilestone = 0;  // hito de racha ya celebrado
   uint16_t gameHi = 0;     // record del minijuego (del jugador)
   uint16_t strHi = 0;      // record de golpes al saco
+  // ajustes para peques (del jugador: persisten entre crianzas)
+  bool gentle = false;     // modo amable: mitad de desgaste, suelo, sin descuidos ni escapadas
+  bool napOn = false;      // siesta de cole: duerme sola de lunes a viernes en el horario
+  uint16_t napStart = NAP_START_DEFAULT, napEnd = NAP_END_DEFAULT;  // minutos del dia
 
   void begin();                 // carga estado de NVS (o crea el primer huevo)
   void update(uint32_t nowMs);  // llamar en cada loop()
@@ -102,6 +112,11 @@ public:
   uint16_t speStat() const;
   void play();
   void toggleLight();  // dormir / despertar
+  void setGentle(bool on);
+  void setNap(bool on);
+  void setNapHours(uint16_t start, uint16_t end);  // minutos del dia (0..1439)
+  bool napNow(uint32_t epoch) const;  // esta en horario de siesta de cole?
+  bool napping() const { return napAuto && sleeping; }  // dormida por la siesta de cole
   void clean();
   void caress();  // tocar al bicho
   void eggTap();  // tocar el huevo: 3 toques y eclosiona
@@ -196,6 +211,9 @@ private:
   uint8_t bondToday = 0;       // tope diario de subida de vinculo
   uint32_t medalUntil = 0;     // celebracion de medalla en pantalla
   uint32_t milestoneUntil = 0; // celebracion de hito de racha
+  bool napAuto = false;        // dormida por la siesta de cole (despierta sola al acabar)
+  uint32_t napSkipDay = 0;     // dia en que la desperto el jugador: no volver a dormirla
+  void napCheck(uint32_t epoch);  // duerme/despierta segun el horario de cole
 
   uint32_t today() const { return lastSeenEpoch ? lastSeenEpoch / 86400 : 0; }
   void registerCare();   // primer cuidado del dia: racha + vinculo

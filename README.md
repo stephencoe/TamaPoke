@@ -70,6 +70,15 @@ While **awake**, per minute:
 - 🌙 **Sleep:** rest — ENE **+6/min**, needs drain ~**4× slower** with floors
   (FOOD 30 / JOY 35 / HYG 45). No poops, no slip-ups, can't run away while asleep.
 
+### Settings for young players
+On the clock/settings screen (swipe down), either side of **OK**:
+- ❤️ **Gentle mode:** needs drain at half speed and never fall below **20**. No
+  slip-ups and no run-away; the pet still looks sad when it needs care.
+- 🌙 **School nap:** Monday–Friday, **08:15–15:00** by default, it falls asleep by
+  itself and wakes up when school is out (also while powered off). Wake it by hand
+  on a day at home and it stays awake for the rest of that day. Change the hours
+  over serial: `NAP 0830 1530`.
+
 ### Eggs & who you get (spawn odds)
 - **First ever pet:** you pick a starter — **Bulbasaur / Charmander / Squirtle**.
 - Hatch the egg: tap it **3×** (or wait — it hatches on its own).
@@ -444,7 +453,8 @@ What the firmware does to save power (the policy is in `power.h`, covered by `te
 runaway-ready state) · `WIPE` (factory reset → new game) · `BEEP` (audio test) ·
 `REG` (Pokédex) · `EGGS` (simulate 20 eggs) · `GAL` (gallery) · `CAREDAY` ·
 `TIME <epoch>` / `RTCSET <epoch>` · `HEALTH` (uptime + heap for the soak test) ·
-`LS` / `PUT` (SD files).
+`LS` / `PUT` (SD files) · `GENTLE ON|OFF` · `NAP ON|OFF` / `NAP hhmm hhmm` (school
+nap hours) / `NAP`.
 
 To test fast: lower `PET_TICK_MS`, `MINUTES_PER_LEVEL` and `FAREWELL_AGE_MIN` in `pet.h`.
 

@@ -41,6 +41,7 @@ void Pet::newEgg() {
   evoDeclinedLv = 0;
   farDeclinedAge = 0;
   goodTicks = 0;
+  napAuto = false;  // el huevo nuevo no hereda la siesta de cole en curso
   save();
 }
 
@@ -67,6 +68,64 @@ static uint8_t dropTo(uint8_t v, uint8_t d, uint8_t fl) {
   return (v - fl > d) ? v - d : fl;
 }
 
+// modo amable: tras el desgaste nada queda por debajo de GENTLE_FLOOR; si ya
+// estaba debajo (se activo con el bicho hambriento), al menos no baja mas
+static uint8_t keepFloor(uint8_t now, uint8_t before) {
+  if (now >= GENTLE_FLOOR) return now;
+  return before < GENTLE_FLOOR ? before : GENTLE_FLOOR;
+}
+
+void Pet::setGentle(bool on) {
+  gentle = on;
+  if (on) neglectTicks = 0;  // un abandono a medias no queda pendiente
+  save();
+}
+
+void Pet::setNap(bool on) {
+  napOn = on;
+  if (!on && napAuto) {  // apagar la siesta en pleno horario la despierta
+    napAuto = false;
+    sleeping = false;
+  }
+  save();
+}
+
+void Pet::setNapHours(uint16_t start, uint16_t end) {
+  if (start >= 1440 || end >= 1440 || start >= end) return;  // solo franjas dentro del dia
+  napStart = start;
+  napEnd = end;
+  save();
+}
+
+// horario de cole: de lunes a viernes, de napStart a napEnd (hora local: el
+// reloj guarda la hora local tal cual, sin zona horaria)
+bool Pet::napNow(uint32_t epoch) const {
+  if (!napOn || epoch == 0 || napStart >= napEnd) return false;
+  uint8_t dow = (epoch / 86400 + 4) % 7;  // el 1-1-1970 fue jueves; 0 = domingo
+  if (dow == 0 || dow == 6) return false;
+  uint16_t m = (epoch / 60) % 1440;
+  return m >= napStart && m < napEnd;
+}
+
+// siesta de cole: al entrar en el horario se duerme (aunque ya durmiera: asi
+// tambien despierta sola al acabar); al salir despierta. Si el jugador la
+// despierta a mano dentro del horario (festivo, dia en casa), ese dia ya no
+// se vuelve a dormir.
+void Pet::napCheck(uint32_t epoch) {
+  if (isEgg() || ceremony != CER_NONE) return;
+  if (napNow(epoch)) {
+    if (!napAuto && napSkipDay != epoch / 86400) {
+      sleeping = true;
+      napAuto = true;
+      pendingSave = true;
+    }
+  } else if (napAuto) {
+    napAuto = false;
+    sleeping = false;
+    pendingSave = true;
+  }
+}
+
 void Pet::setClock(uint32_t nowEpoch) {
   lastSeenEpoch = nowEpoch;
   if (nowEpoch) save();  // persiste ya: un corte de luz no pierde la referencia
@@ -89,6 +148,7 @@ void Pet::syncClock(uint32_t nowEpoch) {
       if (ageMinutes >= 3) hatch();  // eclosiona en tu ausencia
       continue;
     }
+    napCheck(seen + (i + 1) * 60);  // la siesta de cole tambien corre apagada
     if (sleeping) {  // descanso: baja lento y con suelo, igual que en vivo
       energy = clamp100(energy + 6);
       if (ageMinutes % 2 == 0) {
@@ -98,10 +158,13 @@ void Pet::syncClock(uint32_t nowEpoch) {
       if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
       continue;
     }
-    fullness = dropTo(fullness, 2, 15);
-    energy = dropTo(energy, 1, 15);
-    hygiene = dropTo(hygiene, 1, 15);
-    joy = dropTo(joy, 1, 15);
+    // modo amable: un minuto si y otro no (mitad de ritmo) y suelo mas alto
+    if (gentle && (ageMinutes & 1)) continue;
+    uint8_t fl = gentle ? GENTLE_FLOOR : 15;
+    fullness = dropTo(fullness, 2, fl);
+    energy = dropTo(energy, 1, fl);
+    hygiene = dropTo(hygiene, 1, fl);
+    joy = dropTo(joy, 1, fl);
   }
   if (!isEgg()) {
     if (!sleeping) {  // durmiendo no ensucia
@@ -140,6 +203,8 @@ void Pet::tick() {
     return;
   }
 
+  napCheck(lastSeenEpoch);  // siesta de cole: se duerme / despierta sola segun el horario
+
   // el sueño es descanso: la energia se recupera y las necesidades bajan MUCHO
   // mas lento que despierto y con suelo (amanece pidiendo algo de mimo, no a
   // cero, sin descuidos ni escapadas). despierto: comida -2/min, hig/joy -1/min.
@@ -159,13 +224,19 @@ void Pet::tick() {
 
   if (ageMinutes % MINUTES_PER_LEVEL == 0) sfxPlay(SFX_LEVEL);  // subio de nivel (despierto)
 
-  fullness = clamp100(fullness - 2);
-  energy = clamp100(energy - 1);
-  if (fullness > 40 && poops < 3 && random(100) < 15) poops++;
+  // modo amable: el desgaste va a la mitad de ritmo (un minuto si, otro no) y al
+  // final nada baja del suelo GENTLE_FLOOR (lo que ya estaba debajo no baja mas)
+  bool drain = !gentle || (ageMinutes & 1) == 0;
+  const uint8_t f0 = fullness, e0 = energy, h0 = hygiene, j0 = joy;
+  if (drain) {
+    fullness = clamp100(fullness - 2);
+    energy = clamp100(energy - 1);
+    if (fullness > 40 && poops < 3 && random(100) < 15) poops++;
 
-  hygiene = clamp100(hygiene - 1 - 4 * poops);
-  // el sobrepeso da pereza: la energia cae el doble
-  if (weight > 50) energy = clamp100(energy - 1);
+    hygiene = clamp100(hygiene - 1 - 4 * poops);
+    // el sobrepeso da pereza: la energia cae el doble
+    if (weight > 50) energy = clamp100(energy - 1);
+  }
   if (weight > 0 && ageMinutes % 3 == 0) weight--;
 
   // la disciplina forja la defensa: 12 h seguidas bien cuidado = +1 DEF
@@ -178,15 +249,23 @@ void Pet::tick() {
     goodTicks = 0;
   }
 
-  int dJoy = -1;
-  if (fullness < 30) dJoy -= 2;
-  if (hygiene < 30) dJoy -= 2;
-  joy = clamp100(joy + dJoy);
+  if (drain) {
+    int dJoy = -1;
+    if (fullness < 30) dJoy -= 2;
+    if (hygiene < 30) dJoy -= 2;
+    joy = clamp100(joy + dJoy);
+  }
+  if (gentle) {
+    fullness = keepFloor(fullness, f0);
+    energy = keepFloor(energy, e0);
+    hygiene = keepFloor(hygiene, h0);
+    joy = keepFloor(joy, j0);
+  }
 
   // Descuido: dejar una estadistica por los suelos cuenta como error de
   // cuidado (con enfriamiento para no contar el mismo descuido cada minuto)
   if (mistakeCooldown > 0) mistakeCooldown--;
-  if (lowestStat() <= 10 && mistakeCooldown == 0) {
+  if (!gentle && lowestStat() <= 10 && mistakeCooldown == 0) {  // amable: sin descuidos
     if (careMistakes < 255) careMistakes++;  // satura: a 256 volvia a 0 y la evolucion
                                              // dejaba de ir retrasada
     mistakeCooldown = 60;
@@ -199,7 +278,7 @@ void Pet::tick() {
 
   // abandono total: con TODO a cero durante una hora queda lista para escaparse;
   // NO se va sola, la dispara el usuario con el boton (final triste, lo presencia)
-  if (fullness == 0 && joy == 0 && energy == 0 && hygiene == 0) {
+  if (!gentle && fullness == 0 && joy == 0 && energy == 0 && hygiene == 0) {  // amable: nunca se escapa
     if (neglectTicks < RUNAWAY_TICKS) neglectTicks++;
   } else {
     neglectTicks = 0;  // un solo cuidado la salva
@@ -546,6 +625,10 @@ void Pet::toggleLight() {
   if (ceremony != CER_NONE) return;
   if (isEgg()) return;
   sleeping = !sleeping;
+  // tocar la luz a mano manda sobre la siesta de cole; dentro del horario,
+  // ese dia ya no se vuelve a dormir sola
+  if (napNow(lastSeenEpoch)) napSkipDay = lastSeenEpoch / 86400;
+  napAuto = false;
   save();
 }
 
@@ -619,6 +702,12 @@ void Pet::save() {
   prefs.putUShort("ghi", gameHi);
   prefs.putUShort("shi", strHi);
   prefs.putString("nick", nick);
+  prefs.putBool("gentl", gentle);
+  prefs.putBool("napon", napOn);
+  prefs.putUShort("naps", napStart);
+  prefs.putUShort("nape", napEnd);
+  prefs.putBool("napa", napAuto);
+  prefs.putUInt("napsk", napSkipDay);
   prefs.putUShort("evodl", evoDeclinedLv);   // "mantener forma" sobrevive a un reinicio
   prefs.putUInt("fardl", farDeclinedAge);    // "quedaros juntos" tambien
   prefs.putBool("bfv2", true);               // baya favorita por forma base (ver load)
@@ -674,6 +763,12 @@ void Pet::load() {
   gameHi = prefs.getUShort("ghi", 0);
   strHi = prefs.getUShort("shi", 0);
   prefs.getString("nick", nick, sizeof(nick));
+  gentle = prefs.getBool("gentl", false);
+  napOn = prefs.getBool("napon", false);
+  napStart = prefs.getUShort("naps", NAP_START_DEFAULT);
+  napEnd = prefs.getUShort("nape", NAP_END_DEFAULT);
+  napAuto = prefs.getBool("napa", false);
+  napSkipDay = prefs.getUInt("napsk", 0);
   evoDeclinedLv = prefs.getUShort("evodl", 0);
   farDeclinedAge = prefs.getUInt("fardl", 0);
   // guardados de antes de la baya por forma base: si el bicho ya habia

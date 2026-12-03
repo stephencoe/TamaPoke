@@ -1034,3 +1034,174 @@ TEST(save, el_autoguardado_se_marca_y_se_vuelca) {
   p.flushSave();
   CHECK(!p.savePending());
 }
+
+// ---------------------------------------------------------------- modo amable
+TEST(gentle, desgaste_a_mitad_de_ritmo) {
+  Pet p;
+  makePet(p, 4);
+  p.setGentle(true);
+  setStats(p, 80, 80, 80, 100);
+  advance(p, 20);
+  CHECK_EQ(p.fullness, (uint8_t)60);  // normal: 40 (-2/min); amable: -2 un minuto si, otro no
+}
+
+TEST(gentle, nunca_baja_del_suelo_ni_hay_descuidos_ni_escapada) {
+  Pet p;
+  makePet(p, 4);
+  p.setGentle(true);
+  setStats(p, 80, 80, 80, 100);
+  advance(p, 24 * 60);  // un dia entero sin cuidar
+  CHECK_EQ(p.fullness, (uint8_t)GENTLE_FLOOR);
+  CHECK_EQ(p.energy, (uint8_t)GENTLE_FLOOR);
+  CHECK_EQ(p.joy, (uint8_t)GENTLE_FLOOR);
+  CHECK_EQ(p.hygiene, (uint8_t)GENTLE_FLOOR);
+  CHECK_EQ(p.careMistakes, (uint8_t)0);
+  CHECK(!p.canRunawayNow());
+  CHECK_EQ(p.mood(), MOOD_SAD);  // se le nota que necesita cuidados
+}
+
+TEST(gentle, lo_que_ya_estaba_bajo_no_baja_mas_y_no_se_escapa) {
+  Pet p;
+  makePet(p, 4);
+  setStats(p, 0, 0, 0, 0);
+  advance(p, 30);  // media hora de abandono total en modo normal
+  p.setGentle(true);
+  advance(p, 120);
+  CHECK_EQ(p.lowestStat(), (uint8_t)0);
+  CHECK_MSG(!p.canRunawayNow(), "en modo amable nunca queda lista para escaparse");
+  uint8_t m = p.careMistakes;
+  advance(p, 180);
+  CHECK_EQ(p.careMistakes, m);
+}
+
+TEST(gentle, offline_mitad_de_ritmo_con_suelo_de_20) {
+  Pet p;
+  makePet(p, 4);
+  p.setGentle(true);
+  setStats(p, 80, 80, 80, 100);
+  p.setClock(1000u * 86400);
+  p.syncClock(1000u * 86400 + 20 * 60);
+  CHECK_EQ(p.fullness, (uint8_t)60);
+  p.syncClock(1000u * 86400 + 600 * 60);
+  CHECK_EQ(p.fullness, (uint8_t)GENTLE_FLOOR);
+  CHECK_EQ(p.joy, (uint8_t)GENTLE_FLOOR);
+}
+
+TEST(gentle, el_ajuste_sobrevive_a_un_reinicio_y_a_un_huevo_nuevo) {
+  Pet a;
+  makePet(a, 4);
+  a.setGentle(true);
+  a.newEgg();
+  CHECK(a.gentle);
+  Pet b;
+  b.begin();
+  CHECK(b.gentle);
+}
+
+// ---------------------------------------------------------------- siesta de cole
+// el dia 1000 desde 1970 es miercoles; el 1003, sabado
+static const uint32_t WED = 1000u * 86400, SAT = 1003u * 86400;
+static uint32_t hm(int h, int m) { return (uint32_t)h * 3600 + (uint32_t)m * 60; }
+
+// avanza el juego minuto a minuto moviendo tambien el reloj real
+static void advanceClock(Pet &p, uint32_t minutes) {
+  for (uint32_t i = 0; i < minutes; i++) {
+    p.lastSeenEpoch += 60;
+    advance(p, 1);
+  }
+}
+
+TEST(nap, duerme_en_horario_de_cole_y_despierta_al_acabar) {
+  Pet p;
+  makePet(p, 4);
+  p.setNap(true);
+  p.setClock(WED + hm(8, 0));
+  advanceClock(p, 10);
+  CHECK(!p.sleeping);
+  advanceClock(p, 10);  // 08:20
+  CHECK(p.sleeping);
+  CHECK(p.napping());
+  advanceClock(p, 6 * 60 + 40);  // 15:00
+  CHECK_MSG(!p.sleeping, "despierta sola a la salida del cole");
+  CHECK(!p.napping());
+}
+
+TEST(nap, el_fin_de_semana_no_hay_cole) {
+  Pet p;
+  makePet(p, 4);
+  p.setNap(true);
+  p.setClock(SAT + hm(9, 0));
+  advanceClock(p, 60);
+  CHECK(!p.sleeping);
+}
+
+TEST(nap, apagada_no_hace_nada) {
+  Pet p;
+  makePet(p, 4);
+  p.setClock(WED + hm(9, 0));
+  advanceClock(p, 30);
+  CHECK(!p.sleeping);
+}
+
+TEST(nap, despertarla_a_mano_vale_para_todo_el_dia) {
+  Pet p;
+  makePet(p, 4);
+  p.setNap(true);
+  p.setClock(WED + hm(9, 0));
+  advanceClock(p, 1);
+  CHECK(p.sleeping);
+  p.toggleLight();  // dia en casa: la despiertan
+  advanceClock(p, 120);
+  CHECK_MSG(!p.sleeping, "no se vuelve a dormir ese dia");
+  p.setClock(WED + 86400 + hm(9, 0));  // jueves
+  advanceClock(p, 1);
+  CHECK_MSG(p.sleeping, "al dia siguiente vuelve la siesta");
+}
+
+TEST(nap, si_ya_dormia_tambien_despierta_al_acabar) {
+  Pet p;
+  makePet(p, 4);
+  p.setNap(true);
+  p.setClock(WED + hm(7, 0));
+  p.toggleLight();  // dormida desde la noche
+  advanceClock(p, 8 * 60);  // 15:00
+  CHECK(!p.sleeping);
+}
+
+TEST(nap, apagar_la_siesta_en_pleno_horario_la_despierta) {
+  Pet p;
+  makePet(p, 4);
+  p.setNap(true);
+  p.setClock(WED + hm(10, 0));
+  advanceClock(p, 1);
+  CHECK(p.sleeping);
+  p.setNap(false);
+  CHECK(!p.sleeping);
+}
+
+TEST(nap, corre_tambien_con_la_placa_apagada) {
+  Pet p;
+  makePet(p, 4);
+  p.setNap(true);
+  setStats(p, 90, 90, 10, 90);
+  p.setClock(WED + hm(8, 0));
+  p.syncClock(WED + hm(10, 0));
+  CHECK_MSG(p.sleeping, "apagada durante el cole: la encuentras dormida");
+  CHECK_EQ(p.energy, (uint8_t)100);
+  p.syncClock(WED + hm(16, 0));
+  CHECK_MSG(!p.sleeping, "y al volver despierta");
+}
+
+TEST(nap, horario_invalido_se_ignora_y_el_valido_persiste) {
+  Pet a;
+  makePet(a, 4);
+  a.setNapHours(15 * 60, 8 * 60);  // al reves: no vale
+  CHECK_EQ(a.napStart, (uint16_t)NAP_START_DEFAULT);
+  a.setNapHours(9 * 60, 14 * 60 + 30);
+  a.setNap(true);
+  Pet b;
+  b.begin();
+  CHECK(b.napOn);
+  CHECK_EQ(b.napStart, (uint16_t)(9 * 60));
+  CHECK_EQ(b.napEnd, (uint16_t)(14 * 60 + 30));
+}

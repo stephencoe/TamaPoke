@@ -8,6 +8,19 @@ Updating from the [web installer](https://socquique.github.io/TamaPoke/web/)
 
 ## [Unreleased]
 
+### Added
+
+- **Gentle mode** (heart button, left of OK on the clock/settings screen), for
+  young players. Needs drain at half speed and never fall below 20, so there
+  are no care mistakes and no runaway. The pet still looks sad when it needs
+  care. Also from the serial console: `GENTLE ON` / `GENTLE OFF`.
+- **School nap** (moon button, right of OK). Monday to Friday, 08:15–15:00 by
+  default, the pet falls asleep on its own and wakes up when school is out, also
+  while the board is off. Waking it by hand during those hours (a day at home)
+  keeps it awake for the rest of that day. Set the hours over serial with
+  `NAP 0830 1530`; `NAP ON` / `NAP OFF` / `NAP` also work. Both settings are
+  saved and survive a new egg.
+
 ### Fixed
 
 - **"Keep form" carried over to the next Pokémon.** Declining an evolution (or
